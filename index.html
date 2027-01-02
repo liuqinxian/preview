@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>内部审阅</title>
+<style>
+body{margin:0;font:18px/1.7 "Microsoft YaHei","PingFang SC",sans-serif;color:#3a2a1c;background:#fff8ee}main{max-width:560px;margin:9vh auto;padding:0 20px}h1{font-size:30px;margin:0 0 6px}p{margin:8px 0}
+input{box-sizing:border-box;width:100%;font:18px/1.5 monospace;padding:12px;border:2px solid #d9bf9c;border-radius:10px;background:#fff}button{margin-top:14px;font-size:19px;font-weight:700;font-family:inherit;padding:12px 32px;border:0;border-radius:28px;background:#b8500f;color:#fff;cursor:pointer}
+a{display:block;margin:14px 0;padding:16px 20px;border:2px solid #e6cda9;border-radius:14px;background:#fff;color:inherit;text-decoration:none}a b{display:block;font-size:22px;color:#9a3f08}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #1f5fdf;outline-offset:2px}#wx{padding:14px 18px;border-radius:14px;background:#ffe1a6}#wx b{display:block;font-size:21px}#note{white-space:pre-line}[hidden]{display:none}
+</style></head><body><main><h1>内部审阅</h1><div id="wx" hidden><b>请换浏览器打开</b>微信里又慢又容易卡。点右上角的“···”，选“在浏览器打开”，不用再输密码。</div><p id="s" aria-live="polite">正在打开……</p>
+<form id="f" hidden><p>输入访问密码，这台设备以后不用再输。</p><input id="p" aria-label="访问密码" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>打开</button></form>
+<div id="m" hidden><p id="when"></p><p id="note"></p><a href="?a=course"><b>整门课</b>课件、教案、学习单、课表都在里面</a><a href="?a=parents"><b>发给家长的网页</b>每节课一份，合在一起看</a><p>这个网址不变，打开就是最新的。只给我们自己看，别转发。</p></div>
+</main><script>
+/* 公开仓库里只有这个页面和加了密的块。密码 → PBKDF2 → AES-256-GCM 的钥匙；now.json 里的 menu 解得开就是密码对。写法照老浏览器也认的来 */
+(function () {
+  var $ = function (i) { return document.getElementById(i); }, K = 'rv-key', S = window.crypto && crypto.subtle, want = /[?&]a=(course|parents)/.exec(location.search), pw = '', utf = new TextEncoder(), key, wx = /MicroMessenger/i.test(navigator.userAgent);
+    function inflate(s, n) {   
+    var out = new Uint8Array(n), ip = 10, op = 0, hold = 0, cnt = 0, last = 0;
+    var LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], LX = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+    var DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577], DX = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+    var ORD = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15], fixed = null;
+    function bits(k) { while (cnt < k) { hold |= s[ip++] << cnt; cnt += 8; } var v = hold & ((1 << k) - 1); hold >>>= k; cnt -= k; return v; }
+    function tree(len) {   
+      var c = new Uint16Array(16), off = new Uint16Array(16), sym = new Uint16Array(len.length), fast = new Uint16Array(1024), code = 0, i, l, r, j, next = new Uint16Array(16);
+      for (i = 0; i < len.length; i++) { c[len[i]]++; } c[0] = 0;
+      for (l = 1; l < 16; l++) { off[l] = off[l - 1] + c[l - 1]; code = (code + c[l - 1]) << 1; next[l] = code; }
+      for (i = 0; i < len.length; i++) {
+        l = len[i]; if (!l) { continue; } sym[off[l]++] = i; code = next[l]++;
+        if (l <= 10) { for (r = 0, j = 0; j < l; j++) { r = (r << 1) | ((code >> j) & 1); } for (; r < 1024; r += 1 << l) { fast[r] = (i << 4) | l; } }
+      }
+      return { c: c, s: sym, f: fast };
+    }
+    function pick(t) {
+      while (cnt < 15) { hold |= s[ip++] << cnt; cnt += 8; } var e = t.f[hold & 1023], l, code = 0, first = 0, at = 0, n2;
+      if (e) { l = e & 15; hold >>>= l; cnt -= l; return e >> 4; }
+      for (l = 1; l < 16; l++) { code |= (hold >>> (l - 1)) & 1; n2 = t.c[l]; if (code - n2 < first) { hold >>>= l; cnt -= l; return t.s[at + code - first]; } at += n2; first = (first + n2) << 1; code <<= 1; }
+      throw new Error('解不开');
+    }
+    while (!last) {
+      last = bits(1); var kind = bits(2), i, lt, dt;
+      if (kind === 0) { ip -= cnt >> 3; hold = cnt = 0; var m = s[ip] | (s[ip + 1] << 8); ip += 4; out.set(s.subarray(ip, ip + m), op); ip += m; op += m; continue; }
+      if (kind === 1) { if (!fixed) { var fl = new Uint8Array(288); for (i = 0; i < 288; i++) { fl[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8; } var fd = new Uint8Array(30); for (i = 0; i < 30; i++) { fd[i] = 5; } fixed = [tree(fl), tree(fd)]; } lt = fixed[0]; dt = fixed[1]; }
+      else {
+        var nl = bits(5) + 257, nd = bits(5) + 1, nc = bits(4) + 4, cl = new Uint8Array(19), ln = new Uint8Array(nl + nd), ct, x, rep; for (i = 0; i < nc; i++) { cl[ORD[i]] = bits(3); } ct = tree(cl);
+        for (i = 0; i < nl + nd;) { x = pick(ct); if (x < 16) { ln[i++] = x; } else { rep = x === 16 ? ln[i - 1] : 0; for (x = x === 16 ? 3 + bits(2) : x === 17 ? 3 + bits(3) : 11 + bits(7); x; x--) { ln[i++] = rep; } } }
+        lt = tree(ln.subarray(0, nl)); dt = tree(ln.subarray(nl));
+      }
+      for (var f = lt.f, y; ;) {
+        while (cnt < 15) { hold |= s[ip++] << cnt; cnt += 8; }   
+        y = f[hold & 1023]; if (y && y < 4096) { hold >>>= y & 15; cnt -= y & 15; out[op++] = y >> 4; continue; }
+        y = pick(lt); if (y < 256) { out[op++] = y; continue; } if (y === 256) { break; }
+        y -= 257; var len = LB[y] + bits(LX[y]), q = pick(dt), from = op - DB[q] - bits(DX[q]); while (len--) { out[op++] = out[from++]; }
+      }
+    }
+    if (op !== n) { throw new Error('解出来长短不对'); } return out;
+  }
+
+  function say(t) { $('s').textContent = t; $('s').hidden = !t; }
+  function clean(x) { return String(x || '').toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, ''); }
+  function ask(t) { say(t || ''); $('f').hidden = false; $('p').value = pw; }
+  function un(s) { var b = atob(s), u = new Uint8Array(b.length), i; for (i = 0; i < b.length; i++) { u[i] = b.charCodeAt(i); } return u; }
+  function open(b) { b = new Uint8Array(b); return S.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, key, b.subarray(12)).then(function (x) { return new Uint8Array(x); }); }
+  function get(name, left) { return fetch(name).then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.arrayBuffer(); }).then(open)['catch'](function (e) { if (left) { return new Promise(function (ok) { setTimeout(ok, 1200); }).then(function () { return get(name, left - 1); }); } throw e; }); }
+  function go() {
+    $('f').hidden = true; say('正在打开……'); var now;
+    return fetch('now.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) { throw 0; } return r.json(); }).then(function (n) { now = n; }, function () { ask('没连上，网络可能不通。过一会儿再点“打开”。'); throw 'said'; })
+      .then(function () { return S.importKey('raw', utf.encode(pw), 'PBKDF2', false, ['deriveKey']); }).then(function (k) { return S.deriveKey({ name: 'PBKDF2', salt: un(now.salt), iterations: 300000, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['decrypt']); })
+      .then(function (k) { key = k; return open(un(now.menu)); }).then(function (b) { return JSON.parse(new TextDecoder().decode(b)); }, function () { try { localStorage.removeItem(K); } catch (e) { /* 没存 */ } ask('密码不对，再看看有没有少字。'); throw 'said'; })
+      .then(function (m) {
+        try { localStorage.setItem(K, pw); } catch (e) { /* 下次再输 */ }
+        // 微信里把密码留在地址上：从右上角转到别的浏览器，带过去的就是这个地址，不用再输。别处抹掉
+        var h = wx ? '#' + pw : ''; try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { /* 不碍事 */ }
+        if (wx) { [].forEach.call(document.querySelectorAll('#m a'), function (a) { a.href = a.getAttribute('href') + h; }); }
+        if (!want) { say(''); $('when').textContent = m.when + '更新'; $('note').textContent = m.note; $('m').hidden = false; return; }
+        say('正在下载……'); return get(m[want[1]][0], 2).then(function (b) { b = inflate(b, m[want[1]][1]); window.KE_FAR = function (id) { return get(m.far[id], 2); }; var t = new TextDecoder().decode(b); document.open(); document.write(t); document.close(); });
+      })['catch'](function (e) { if (e !== 'said') { ask('没下载下来，网络可能不通。过一会儿再点“打开”。'); } });
+  }
+  $('f').onsubmit = function (e) { e.preventDefault(); pw = clean($('p').value); if (pw) { go(); } };
+  $('wx').hidden = !wx;
+  if (!S || !window.fetch) { say('这个浏览器太旧，请换一个浏览器打开。'); return; }
+  try { pw = localStorage.getItem(K) || ''; } catch (e) { /* 存不了就每次输 */ }
+  if (location.hash.length > 20) { pw = clean(location.hash); }   // 带密码的链接：点开就进
+  if (pw) { go(); } else { ask(); }
+})();
+</script></body></html>
